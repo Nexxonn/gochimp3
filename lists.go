@@ -21,7 +21,13 @@ const (
 	interest_categories_path      = "/lists/%s/interest-categories"
 	single_interest_category_path = interest_categories_path + "/%s"
 
+	interests_path       = "/lists/%s/interest-categories/%s/interests"
+	single_interest_path = interests_path + "/%s"
+
 	lists_batch_subscribe_members = "/lists/%s"
+
+	merge_fields_path = "/lists/%s/merge-fields"
+	merge_field_path  = merge_fields_path + "/%s"
 )
 
 type ListQueryParams struct {
@@ -58,7 +64,7 @@ type ListCreationRequest struct {
 	NotifyOnSubscribe   string           `json:"notify_on_subscribe"`
 	NotifyOnUnsubscribe string           `json:"notify_on_unsubscribe"`
 	EmailTypeOption     bool             `json:"email_type_option"`
-	Visibilty           string           `json:"visiblity"`
+	Visibility          string           `json:"visibility"`
 }
 
 type ListResponse struct {
@@ -119,11 +125,22 @@ func (api API) GetLists(params *ListQueryParams) (*ListOfLists, error) {
 		return nil, err
 	}
 
-	for _, l := range response.Lists {
-		l.api = &api
+	for i, _ := range response.Lists {
+		response.Lists[i].api = &api
 	}
 
 	return response, nil
+}
+
+// NewListResponse returns a *ListResponse that is minimally viable for making
+// API requests. This is useful for such API requests that depend on a
+// ListResponse for its ID (e.g. CreateMember) without having to make a second
+// network request to get the list itself.
+func (api API) NewListResponse(id string) *ListResponse {
+	return &ListResponse{
+		ID:  id,
+		api: &api,
+	}
 }
 
 func (api API) GetList(id string, params *BasicQueryParams) (*ListResponse, error) {
@@ -332,6 +349,15 @@ type InterestCategory struct {
 	ID     string `json:"id"`
 
 	withLinks
+	api *API
+}
+
+func (interestCatgory InterestCategory) CanMakeRequest() error {
+	if interestCatgory.ID == "" {
+		return errors.New("No ID provided on interest category")
+	}
+
+	return nil
 }
 
 type InterestCategoriesQueryParams struct {
@@ -354,7 +380,16 @@ func (list ListResponse) GetInterestCategories(params *InterestCategoriesQueryPa
 	endpoint := fmt.Sprintf(interest_categories_path, list.ID)
 	response := new(ListOfInterestCategories)
 
-	return response, list.api.Request("GET", endpoint, params, nil, response)
+	err := list.api.Request("GET", endpoint, params, nil, response)
+	if err != nil {
+		return nil, err
+	}
+
+	for i, _ := range response.Categories {
+		response.Categories[i].api = list.api
+	}
+
+	return response, nil
 }
 
 func (list ListResponse) GetInterestCategory(id string, params *BasicQueryParams) (*InterestCategory, error) {
@@ -364,6 +399,7 @@ func (list ListResponse) GetInterestCategory(id string, params *BasicQueryParams
 
 	endpoint := fmt.Sprintf(single_interest_category_path, list.ID, id)
 	response := new(InterestCategory)
+	response.api = list.api
 
 	return response, list.api.Request("GET", endpoint, params, nil, response)
 }
@@ -375,6 +411,7 @@ func (list ListResponse) CreateInterestCategory(body *InterestCategoryRequest) (
 
 	endpoint := fmt.Sprintf(interest_categories_path, list.ID)
 	response := new(InterestCategory)
+	response.api = list.api
 
 	return response, list.api.Request("POST", endpoint, nil, body, response)
 }
@@ -386,6 +423,7 @@ func (list ListResponse) UpdateInterestCategory(id string, body *InterestCategor
 
 	endpoint := fmt.Sprintf(single_interest_category_path, list.ID, id)
 	response := new(InterestCategory)
+	response.api = list.api
 
 	return response, list.api.Request("PATCH", endpoint, nil, body, response)
 }
@@ -397,6 +435,65 @@ func (list ListResponse) DeleteInterestCategory(id string) (bool, error) {
 
 	endpoint := fmt.Sprintf(single_interest_category_path, list.ID, id)
 	return list.api.RequestOk("DELETE", endpoint)
+}
+
+// ------------------------------------------------------------------------------------------------
+// Interest
+// ------------------------------------------------------------------------------------------------
+
+type ListOfInterests struct {
+	Interests  []Interest `json:"interests"`
+	CategoryID string     `json:"category_id"`
+	ListID     string     `json:"list_id"`
+	TotalItems int        `json:"total_items"`
+	withLinks
+}
+
+type Interest struct {
+	CategoryID   string `json:"category_id"`
+	ListID       string `json:"list_id"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	DisplayOrder int    `json:"display_order"`
+	withLinks
+}
+
+type InterestRequest struct {
+	Name         string `json:"name"`
+	DisplayOrder int    `json:"display_order"`
+}
+
+func (list ListResponse) GetInterests(interestCategoryID string, params *ExtendedQueryParams) (*ListOfInterests, error) {
+	if err := list.CanMakeRequest(); err != nil {
+		return nil, err
+	}
+
+	endpoint := fmt.Sprintf(interests_path, list.ID, interestCategoryID)
+	response := new(ListOfInterests)
+
+	return response, list.api.Request("GET", endpoint, params, nil, response)
+}
+
+func (list ListResponse) GetInterest(interestCategoryID, interestID string, params *BasicQueryParams) (*Interest, error) {
+	if err := list.CanMakeRequest(); err != nil {
+		return nil, err
+	}
+
+	endpoint := fmt.Sprintf(single_interest_path, list.ID, interestCategoryID, interestID)
+	response := new(Interest)
+
+	return response, list.api.Request("GET", endpoint, params, nil, response)
+}
+
+func (interestCategory InterestCategory) CreateInterest(body *InterestRequest) (*Interest, error) {
+	if err := interestCategory.CanMakeRequest(); err != nil {
+		return nil, err
+	}
+
+	endpoint := fmt.Sprintf(interests_path, interestCategory.ListID, interestCategory.ID)
+	response := new(Interest)
+
+	return response, interestCategory.api.Request("POST", endpoint, nil, body, response)
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -439,4 +536,110 @@ func (list ListResponse) BatchSubscribeMembers(body *BatchSubscribeMembersReques
 // ------------------------------------------------------------------------------------------------
 // Merge Fields
 // ------------------------------------------------------------------------------------------------
-// TODO
+
+type MergeFieldsParams struct {
+	ExtendedQueryParams
+
+	Type     string `json:"type"`
+	Required bool   `json:"required"`
+}
+
+type MergeFieldParams struct {
+	BasicQueryParams
+
+	MergeID string `json:"_"`
+}
+
+type ListOfMergeFields struct {
+	baseList
+
+	ListID      string       `json:"list_id"`
+	MergeFields []MergeField `json:"merge_fields"`
+}
+
+type MergeField struct {
+	MergeID      int               `json:"merge_id"`
+	Tag          string            `json:"tag"`
+	Name         string            `json:"name"`
+	Type         string            `json:"type"`
+	Required     bool              `json:"required"`
+	DefaultValue string            `json:"default_value"`
+	Public       bool              `json:"public"`
+	DisplayOrder int               `json:"display_order"`
+	Options      MergeFieldOptions `json:"options"`
+	HelpText     string            `json:"help_text"`
+	ListID       string            `json:"list_id"`
+
+	withLinks
+}
+
+type MergeFieldOptions struct {
+	DefaultCountry int      `json:"default_Country"`
+	PhoneFormat    string   `json:"phone_format"`
+	DateFormat     string   `json:"date_format"`
+	Choices        []string `json:"choices,omitempty"`
+	Size           int      `json:"size"`
+}
+
+type MergeFieldRequest struct {
+	// The tag used in MailChimp campaigns and for the /members endpoint.
+	Tag string `json:"tag"`
+
+	// The name of the merge field.
+	Name string `json:"name"`
+
+	// The type for the merge field.
+	// Possible Values: text, number, address, phone, date, url, image, url, radio, dropdown, birthday, zip
+	Type string `json:"type"`
+
+	// The boolean value if the merge field is required.
+	Required bool `json:"required"`
+
+	// The default value for the merge field if null.
+	DefaultValue string `json:"default_value"`
+
+	// Whether the merge field is displayed on the signup form.
+	Public bool `json:"public"`
+
+	// The order that the merge field displays on the list signup form.
+	DisplayOrder int `json:"display_order"`
+
+	// The order that the merge field displays on the list signup form.
+	Options MergeFieldOptions `json:"options"`
+
+	// Extra text to help the subscriber fill out the form.
+	HelpText string `json:"help_text"`
+}
+
+func (list ListResponse) GetMergeFields(params *MergeFieldsParams) (*ListOfMergeFields, error) {
+	if err := list.CanMakeRequest(); err != nil {
+		return nil, err
+	}
+
+	endpoint := fmt.Sprintf(merge_fields_path, list.ID)
+	response := new(ListOfMergeFields)
+
+	return response, list.api.Request("GET", endpoint, params, nil, response)
+}
+
+func (list ListResponse) GetMergeField(params *MergeFieldParams) (*MergeField, error) {
+	if err := list.CanMakeRequest(); err != nil {
+		return nil, err
+	}
+
+	endpoint := fmt.Sprintf(merge_field_path, list.ID, params.MergeID)
+	response := new(MergeField)
+
+	return response, list.api.Request("GET", endpoint, params, nil, response)
+}
+
+func (list ListResponse) CreateMergeField(body *MergeFieldRequest) (*MergeField, error) {
+	if err := list.CanMakeRequest(); err != nil {
+		return nil, err
+	}
+
+	endpoint := fmt.Sprintf(merge_fields_path, list.ID)
+	response := new(MergeField)
+
+	return response, list.api.Request("POST", endpoint, nil, body, response)
+}

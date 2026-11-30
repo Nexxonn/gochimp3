@@ -12,11 +12,16 @@ type APIError struct {
 	Status   int    `json:"status,omitempty"`
 	Detail   string `json:"detail,omitempty"`
 	Instance string `json:"instance,omitempty"`
+	Errors   []struct {
+		Field   string `json:"field"`
+		Message string `json:"message"`
+	} `json:"errors,omitempty"`
 }
 
 func (err APIError) String() string {
-	return fmt.Sprintf("%d : %s : %s : %s", err.Status, err.Type, err.Title, err.Detail)
+	return fmt.Sprintf("%d : %s : %s : %s : %s", err.Status, err.Type, err.Title, err.Detail, err.Errors)
 }
+
 func (err APIError) Error() string {
 	return err.String()
 }
@@ -48,12 +53,18 @@ func (q ExtendedQueryParams) Params() map[string]string {
 
 // BasicQueryParams basic filter queries
 type BasicQueryParams struct {
+	Status        string
+	SortField     string
+	SortDirection string
 	Fields        []string
 	ExcludeFields []string
 }
 
 func (q BasicQueryParams) Params() map[string]string {
 	return map[string]string{
+		"status":         q.Status,
+		"sort_field":     q.SortField,
+		"sort_dir":       q.SortDirection,
 		"fields":         strings.Join(q.Fields, ","),
 		"exclude_fields": strings.Join(q.ExcludeFields, ","),
 	}
@@ -128,7 +139,7 @@ type LineItem struct {
 
 // Contact defines a single contact
 type Contact struct {
-	Company     string `json:"customer"`
+	Company     string `json:"company"`
 	Address1    string `json:"address1"`
 	Address2    string `json:"address2"`
 	City        string `json:"city"`

@@ -20,34 +20,38 @@ type ListOfMembers struct {
 	baseList
 
 	ListID  string   `json:"list_id"`
-	Members []Member `json:"member"`
+	Members []Member `json:"members"`
 }
 
 type MemberRequest struct {
-	EmailAddress string            `json:"email_address"`
-	Status       string            `json:"status"`
-	MergeFields  map[string]string `json:"merge_fields,omitempty"`
-	Interests    map[string]bool   `json:"interests,omitempty"`
-	Language     string            `json:"language"`
-	VIP          bool              `json:"vip"`
-	Location     *MemberLocation   `json:"location"`
+	EmailAddress    string                 `json:"email_address"`
+	EmailType       string                 `json:"email_type,omitempty"`
+	Status          string                 `json:"status"`
+	StatusIfNew     string                 `json:"status_if_new,omitempty"`
+	MergeFields     map[string]interface{} `json:"merge_fields,omitempty"`
+	Interests       map[string]bool        `json:"interests,omitempty"`
+	Language        string                 `json:"language"`
+	VIP             bool                   `json:"vip"`
+	Location        *MemberLocation        `json:"location,omitempty"`
+	IPOpt           string                 `json:"ip_opt,omitempty"`
+	IPSignup        string                 `json:"ip_signup,omitempty"`
+  Tags            []string               `json:"tags,omitempty"`
+	TimestampSignup string                 `json:"timestamp_signup,omitempty"`
+	TimestampOpt    string                 `json:"timestamp_opt,omitempty"`
 }
 
 type Member struct {
 	MemberRequest
 
-	ID              string          `json:"id"`
-	ListID          string          `json:"list_id"`
-	UniqueEmailID   string          `json:"unique_email_id"`
-	EmailType       string          `json:"email_type"`
-	Stats           MemberStats     `json:"stats"`
-	IPSignup        string          `json:"ip_signup"`
-	TimestampSignup string          `json:"timestamp_signup"`
-	TimestampOpt    string          `json:"timestamp_opt"`
-	MemberRating    int             `json:"member_rating"`
-	LastChanged     string          `json:"last_changed"`
-	EmailClient     string          `json:"email_client"`
-	LastNote        MemberNoteShort `json:"last_note"`
+	ID            string          `json:"id"`
+	ListID        string          `json:"list_id"`
+	UniqueEmailID string          `json:"unique_email_id"`
+	EmailType     string          `json:"email_type"`
+	Stats         MemberStats     `json:"stats"`
+	MemberRating  int             `json:"member_rating"`
+	LastChanged   string          `json:"last_changed"`
+	EmailClient   string          `json:"email_client"`
+	LastNote      MemberNoteShort `json:"last_note"`
 
 	api *API
 }
@@ -79,10 +83,15 @@ type MemberLocation struct {
 }
 
 type MemberNoteShort struct {
-	ID        string `json:"note_id"`
+	ID        int    `json:"note_id"`
 	CreatedAt string `json:"created_at"`
 	CreatedBy string `json:"created_by"`
 	Note      string `json:"note"`
+}
+
+type MemberTag struct {
+	ID   int    `json:"id"`
+	Name string `json:"name"`
 }
 
 func (list ListResponse) GetMembers(params *InterestCategoriesQueryParams) (*ListOfMembers, error) {
@@ -139,6 +148,18 @@ func (list ListResponse) UpdateMember(id string, body *MemberRequest) (*Member, 
 	response.api = list.api
 
 	return response, list.api.Request("PATCH", endpoint, nil, body, response)
+}
+
+func (list ListResponse) AddOrUpdateMember(id string, body *MemberRequest) (*Member, error) {
+	if err := list.CanMakeRequest(); err != nil {
+		return nil, err
+	}
+
+	endpoint := fmt.Sprintf(single_member_path, list.ID, id)
+	response := new(Member)
+	response.api = list.api
+
+	return response, list.api.Request("PUT", endpoint, nil, body, response)
 }
 
 func (list ListResponse) DeleteMember(id string) (bool, error) {
